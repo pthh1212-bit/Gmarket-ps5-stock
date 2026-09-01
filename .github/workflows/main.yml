@@ -1,0 +1,78 @@
+name: Gmarket PS5 Pro Stock Check
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  check-stock:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Gmarket stock
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import os
+          import requests
+          import re
+
+          url = "https://item.gmarket.co.kr/Item?goodsCode=4146068876"
+
+          headers = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36"
+          }
+
+          r = requests.get(url, headers=headers, timeout=20)
+          html = r.text
+
+          sold_out = any(x in html.lower() for x in [
+              "품절",
+              "일시품절",
+              "sold out",
+              "out of stock"
+          ])
+
+          buy_available = any(x in html for x in [
+              "바로구매",
+              "구매하기",
+              "장바구니"
+          ])
+
+          print("HTTP:", r.status_code)
+          print("Sold out:", sold_out)
+          print("Buy button:", buy_available)
+
+          # 품절 문구가 없고 구매 관련 문구가 있으면 재고로 판단
+          if not sold_out and buy_available:
+
+              message = (
+                  "🔥 PS5 Pro 재고 감지!\n\n"
+                  "G마켓 PS5 Pro 2TB\n"
+                  "상품번호: 4146068876\n\n"
+                  + url
+              )
+
+              telegram_url = (
+                  "https://api.telegram.org/bot"
+                  + os.environ["TELEGRAM_BOT_TOKEN"]
+                  + "/sendMessage"
+              )
+
+              requests.post(
+                  telegram_url,
+                  data={
+                      "chat_id": os.environ["TELEGRAM_CHAT_ID"],
+                      "text": message
+                  },
+                  timeout=20
+              )
+
+              print("🔥 Telegram 알림 전송!")
+
+          else:
+              print("현재 재고 없음")
+          PY
