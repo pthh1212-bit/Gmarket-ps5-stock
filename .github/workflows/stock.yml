@@ -30,12 +30,6 @@ jobs:
 
           PRODUCTS = [
               {
-                  "name": "G마켓 PS5 Pro 2TB",
-                  "url": "https://item.gmarket.co.kr/Item?goodsCode=4146068876",
-                  "sold_words": ["sold out", "품절", "일시품절", "재고없음", "out of stock"],
-                  "buy_words": ["바로구매", "구매하기"]
-              },
-              {
                   "name": "네이버 플레이샵 PS5 Pro 2TB",
                   "url": "https://brand.naver.com/playshop/products/10897976014",
                   "sold_words": ["품절", "일시품절", "sold out"],
@@ -51,7 +45,7 @@ jobs:
                   "name": "KREAM PS5 Pro 2TB",
                   "url": "https://kream.co.kr/products/1068541",
                   "sold_words": ["일시 품절", "품절", "sold out"],
-                  "buy_words": ["구매", "즉시 구매"]
+                  "buy_words": ["즉시 구매", "구매"]
               },
               {
                   "name": "무신사 PS5 Pro 2TB",
@@ -70,22 +64,22 @@ jobs:
           headers = {
               "User-Agent": (
                   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
-                  "AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"
+                  "AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                  "Version/18.0 Mobile/15E148 Safari/604.1"
               ),
               "Accept-Language": "ko-KR,ko;q=0.9"
           }
 
           STATE_FILE = "stock_states.txt"
 
+          old_states = {}
+
           if os.path.exists(STATE_FILE):
               with open(STATE_FILE, "r", encoding="utf-8") as f:
-                  old_states = {}
                   for line in f:
                       if "=" in line:
                           name, state = line.strip().split("=", 1)
                           old_states[name] = state
-          else:
-              old_states = {}
 
           new_states = {}
 
@@ -93,19 +87,24 @@ jobs:
               name = product["name"]
               url = product["url"]
 
+              print("\n==============================")
+              print(name)
+              print(url)
+
               try:
                   r = requests.get(
                       url,
                       headers=headers,
-                      timeout=20
+                      timeout=20,
+                      allow_redirects=True
                   )
 
-                  print(f"\n{name}")
                   print("HTTP:", r.status_code)
 
+                  # 403/429 등 차단은 품절로 판단하지 않음
                   if r.status_code != 200:
-                      print("접속 실패 → 품절로 처리")
-                      new_states[name] = "sold_out"
+                      print("접속 차단/실패 → 이번 회차 판별 제외")
+                      new_states[name] = old_states.get(name, "unknown")
                       continue
 
                   html = r.text
@@ -121,18 +120,22 @@ jobs:
                       for word in product["buy_words"]
                   )
 
-                  if not sold and buy:
+                  if sold:
+                      state = "sold_out"
+                  elif buy:
                       state = "in_stock"
                   else:
-                      state = "sold_out"
+                      state = "unknown"
+
+                  previous = old_states.get(name, "unknown")
 
                   new_states[name] = state
-
-                  previous = old_states.get(name, "sold_out")
 
                   print("현재:", state)
                   print("이전:", previous)
 
+                  # 확실하게 구매 가능으로 판단됐고
+                  # 이전 상태가 재고가 아니었을 때만 알림
                   if state == "in_stock" and previous != "in_stock":
 
                       message = (
@@ -160,19 +163,22 @@ jobs:
                       print("Telegram:", response.status_code)
 
                       if response.status_code == 200:
-                          print("🔥 텔레그램 알림 전송 완료")
+                          print("🔥 알림 전송 완료")
                       else:
-                          print("텔레그램 전송 실패:", response.text)
+                          print("텔레그램 오류:", response.text)
 
                   elif state == "in_stock":
-                      print("재고 유지 중 → 중복 알림 없음")
+                      print("재고 유지 → 알림 없음")
+
+                  elif state == "sold_out":
+                      print("품절")
 
                   else:
-                      print("품절")
+                      print("상태 확인 불가 → 알림 없음")
 
               except Exception as e:
                   print("오류:", e)
-                  new_states[name] = "sold_out"
+                  new_states[name] = old_states.get(name, "unknown")
 
           with open(STATE_FILE, "w", encoding="utf-8") as f:
               for name, state in new_states.items():
