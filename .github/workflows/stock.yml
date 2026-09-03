@@ -1,4 +1,4 @@
-name: Gmarket PS5 Pro Stock Check
+name: PS5 Pro Stock Monitor
 
 on:
   schedule:
@@ -13,10 +13,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check Gmarket stock
+      - name: Install requests
+        run: python -m pip install requests
+
+      - name: Check stock
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -25,8 +28,44 @@ jobs:
           import os
           import requests
 
-          PRODUCT_URL = "https://item.gmarket.co.kr/Item?goodsCode=4146068876"
-          STATE_FILE = "stock_state.txt"
+          PRODUCTS = [
+              {
+                  "name": "G마켓 PS5 Pro 2TB",
+                  "url": "https://item.gmarket.co.kr/Item?goodsCode=4146068876",
+                  "sold_words": ["sold out", "품절", "일시품절", "재고없음", "out of stock"],
+                  "buy_words": ["바로구매", "구매하기"]
+              },
+              {
+                  "name": "네이버 플레이샵 PS5 Pro 2TB",
+                  "url": "https://brand.naver.com/playshop/products/10897976014",
+                  "sold_words": ["품절", "일시품절", "sold out"],
+                  "buy_words": ["구매하기", "장바구니"]
+              },
+              {
+                  "name": "PlayShop PS5 Pro 2TB",
+                  "url": "https://playshop.co.kr/product/detail.html?product_no=334",
+                  "sold_words": ["품절", "일시품절", "sold out"],
+                  "buy_words": ["바로 구매", "장바구니"]
+              },
+              {
+                  "name": "KREAM PS5 Pro 2TB",
+                  "url": "https://kream.co.kr/products/1068541",
+                  "sold_words": ["일시 품절", "품절", "sold out"],
+                  "buy_words": ["구매", "즉시 구매"]
+              },
+              {
+                  "name": "무신사 PS5 Pro 2TB",
+                  "url": "https://www.musinsa.com/products/4655610",
+                  "sold_words": ["품절", "일시품절", "sold out"],
+                  "buy_words": ["구매하기", "바로구매"]
+              },
+              {
+                  "name": "옥션 PS5 Pro 2TB",
+                  "url": "https://itempage3.auction.co.kr/DetailView.aspx?itemno=E728662708",
+                  "sold_words": ["품절", "일시품절", "sold out"],
+                  "buy_words": ["구매하기", "바로구매"]
+              }
+          ]
 
           headers = {
               "User-Agent": (
@@ -36,124 +75,121 @@ jobs:
               "Accept-Language": "ko-KR,ko;q=0.9"
           }
 
-          try:
-              r = requests.get(
-                  PRODUCT_URL,
-                  headers=headers,
-                  timeout=20
-              )
+          STATE_FILE = "stock_states.txt"
 
-              print("HTTP:", r.status_code)
+          if os.path.exists(STATE_FILE):
+              with open(STATE_FILE, "r", encoding="utf-8") as f:
+                  old_states = {}
+                  for line in f:
+                      if "=" in line:
+                          name, state = line.strip().split("=", 1)
+                          old_states[name] = state
+          else:
+              old_states = {}
 
-              if r.status_code != 200:
-                  raise Exception(f"Gmarket HTTP {r.status_code}")
+          new_states = {}
 
-              html = r.text
-              lower = html.lower()
+          for product in PRODUCTS:
+              name = product["name"]
+              url = product["url"]
 
-              # 현재 G마켓 상품 페이지에서 확인되는 품절 표시
-              sold_out_words = [
-                  "sold out",
-                  "품절",
-                  "일시품절",
-                  "재고없음",
-                  "out of stock"
-              ]
-
-              buy_words = [
-                  "바로구매",
-                  "구매하기"
-              ]
-
-              is_sold_out = any(
-                  word in lower
-                  for word in sold_out_words
-              )
-
-              has_buy_button = any(
-                  word in html
-                  for word in buy_words
-              )
-
-              # 품절 문구가 없고 구매 버튼이 있으면 재고 있음
-              if not is_sold_out and has_buy_button:
-                  current_state = "in_stock"
-              else:
-                  current_state = "sold_out"
-
-              print("현재 상태:", current_state)
-              print("품절 문구:", is_sold_out)
-              print("구매 버튼:", has_buy_button)
-
-              # 이전 상태 읽기
-              if os.path.exists(STATE_FILE):
-                  with open(STATE_FILE, "r") as f:
-                      previous_state = f.read().strip()
-              else:
-                  previous_state = "sold_out"
-
-              print("이전 상태:", previous_state)
-
-              # 재고가 새로 들어온 경우에만 알림
-              if current_state == "in_stock" and previous_state != "in_stock":
-
-                  message = (
-                      "🔥🔥 PS5 Pro 재고 입고!\n\n"
-                      "상품: PS5 Pro 콘솔 2TB\n"
-                      "상품번호: 4146068876\n\n"
-                      "👉 지금 구매 가능 상태로 감지되었습니다.\n"
-                      + PRODUCT_URL
-                  )
-
-                  telegram_url = (
-                      "https://api.telegram.org/bot"
-                      + os.environ["TELEGRAM_BOT_TOKEN"]
-                      + "/sendMessage"
-                  )
-
-                  response = requests.post(
-                      telegram_url,
-                      data={
-                          "chat_id": os.environ["TELEGRAM_CHAT_ID"],
-                          "text": message,
-                          "disable_web_page_preview": "false"
-                      },
+              try:
+                  r = requests.get(
+                      url,
+                      headers=headers,
                       timeout=20
                   )
 
-                  print("Telegram:", response.status_code)
-                  print(response.text)
+                  print(f"\n{name}")
+                  print("HTTP:", r.status_code)
 
-                  if response.status_code != 200:
-                      raise Exception("Telegram 알림 전송 실패")
+                  if r.status_code != 200:
+                      print("접속 실패 → 품절로 처리")
+                      new_states[name] = "sold_out"
+                      continue
 
-                  print("🔥 재고 입고 알림 전송 완료!")
+                  html = r.text
+                  lower = html.lower()
 
-              elif current_state == "in_stock":
-                  print("재고 유지 중 - 중복 알림 안 보냄")
+                  sold = any(
+                      word.lower() in lower
+                      for word in product["sold_words"]
+                  )
 
-              else:
-                  print("현재 품절 상태")
+                  buy = any(
+                      word.lower() in lower
+                      for word in product["buy_words"]
+                  )
 
-              # 현재 상태 저장
-              with open(STATE_FILE, "w") as f:
-                  f.write(current_state)
+                  if not sold and buy:
+                      state = "in_stock"
+                  else:
+                      state = "sold_out"
 
-          except Exception as e:
-              print("ERROR:", e)
-              raise
+                  new_states[name] = state
+
+                  previous = old_states.get(name, "sold_out")
+
+                  print("현재:", state)
+                  print("이전:", previous)
+
+                  if state == "in_stock" and previous != "in_stock":
+
+                      message = (
+                          "🔥🔥 PS5 Pro 재입고 감지!\n\n"
+                          f"상품: {name}\n\n"
+                          f"👉 구매 페이지\n{url}"
+                      )
+
+                      telegram_url = (
+                          "https://api.telegram.org/bot"
+                          + os.environ["TELEGRAM_BOT_TOKEN"]
+                          + "/sendMessage"
+                      )
+
+                      response = requests.post(
+                          telegram_url,
+                          data={
+                              "chat_id": os.environ["TELEGRAM_CHAT_ID"],
+                              "text": message,
+                              "disable_web_page_preview": "false"
+                          },
+                          timeout=20
+                      )
+
+                      print("Telegram:", response.status_code)
+
+                      if response.status_code == 200:
+                          print("🔥 텔레그램 알림 전송 완료")
+                      else:
+                          print("텔레그램 전송 실패:", response.text)
+
+                  elif state == "in_stock":
+                      print("재고 유지 중 → 중복 알림 없음")
+
+                  else:
+                      print("품절")
+
+              except Exception as e:
+                  print("오류:", e)
+                  new_states[name] = "sold_out"
+
+          with open(STATE_FILE, "w", encoding="utf-8") as f:
+              for name, state in new_states.items():
+                  f.write(f"{name}={state}\n")
+
           PY
 
-      - name: Save stock state
+      - name: Save state
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add stock_state.txt
+          git add stock_states.txt
 
           if git diff --cached --quiet; then
             echo "상태 변경 없음"
           else
-            git commit -m "Update PS5 stock state"
+            git commit -m "Update stock states"
             git push
           fi
