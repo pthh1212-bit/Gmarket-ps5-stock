@@ -1,4 +1,4 @@
-네이버 플레이샵 PS5 Pro 2TB=unknown
+네이버 플레이샵 PS5 Pro 2TB=in_stock
 PlayShop PS5 Pro 2TB=sold_out
 KREAM PS5 Pro 2TB=sold_out
 무신사 PS5 Pro 2TB=sold_out
